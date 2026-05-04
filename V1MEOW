@@ -1,0 +1,616 @@
+-- SW0RDS Executor Loader - Old School Premium Edition
+-- Sharp edges, grayscale, matches main executor style
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+
+-- ==================== CONFIGURATION ====================
+local DISCORD_WEBHOOK = "YOUR_WEBHOOK_URL_HERE"
+
+local ANNOUNCEMENT_URL = "https://gist.githubusercontent.com/blyibubik-boop/037efd97ccb968c1144c46e5cbec210a/raw/20e6b182b7307e4878f331a0fb49b9f7605a2a92/announcement.txt"
+
+local EXECUTOR_URLS = {
+    LS = "https://raw.githubusercontent.com/blyibubik-boop/SW0RDS-GUI/refs/heads/main/V(LS)0",
+    BD = "https://raw.githubusercontent.com/blyibubik-boop/SW0RDS-GUI/refs/heads/main/V(BD)0"
+}
+
+local VALID_KEYS = {
+    ["SW0RDS-VIP-EXAMPLE-3000"] = {tier = "VIP", expires = nil},
+    ["SW0RDS-FREE-3000"] = {tier = "FREE", expires = os.time() + (24 * 60 * 60)},
+    ["SW0RDS-ADMIN-EXAMPLE-3000"] = {tier = "ADMIN", expires = nil},
+}
+
+local blacklistedKeys = {}
+
+-- ==================== LOAD ANNOUNCEMENTS ====================
+local announcementText = "Welcome to SW0RDS Executor"
+local function loadAnnouncement()
+    local success, result = pcall(function()
+        return game:HttpGet(ANNOUNCEMENT_URL)
+    end)
+    if success and result and result ~= "" then
+        announcementText = result
+    end
+end
+loadAnnouncement()
+
+-- ==================== WEBHOOK LOGGING ====================
+local function sendToDiscord(key, tier, version, status, userId, userName)
+    if DISCORD_WEBHOOK == "YOUR_WEBHOOK_URL_HERE" then return end
+    
+    local data = {
+        ["embeds"] = {{
+            ["title"] = "SW0RDS Key Activation",
+            ["color"] = (status == "Valid") and 65280 or 15158332,
+            ["fields"] = {
+                {["name"] = "User", ["value"] = userName, ["inline"] = true},
+                {["name"] = "User ID", ["value"] = tostring(userId), ["inline"] = true},
+                {["name"] = "Key", ["value"] = "`" .. key .. "`", ["inline"] = false},
+                {["name"] = "Tier", ["value"] = tier, ["inline"] = true},
+                {["name"] = "Version", ["value"] = version, ["inline"] = true},
+                {["name"] = "Status", ["value"] = status, ["inline"] = true},
+                {["name"] = "Time", ["value"] = os.date("%Y-%m-%d %H:%M:%S"), ["inline"] = true},
+            }
+        }}
+    }
+    
+    pcall(function()
+        request({
+            Url = DISCORD_WEBHOOK,
+            Method = "POST",
+            Headers = {["Content-Type"] = "application/json"},
+            Body = HttpService:JSONEncode(data)
+        })
+    end)
+end
+
+-- ==================== SAVE/LOAD FUNCTIONS ====================
+local saveData = {}
+local function loadSavedData()
+    pcall(function()
+        if readfile and isfile then
+            if isfile("SW0RDS_key.txt") then
+                local content = readfile("SW0RDS_key.txt")
+                if content and content ~= "" then
+                    local success, data = pcall(function()
+                        return HttpService:JSONDecode(content)
+                    end)
+                    if success then
+                        saveData = data
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function saveKey(key, tier, version)
+    pcall(function()
+        if writefile then
+            saveData.key = key
+            saveData.tier = tier
+            saveData.version = version
+            saveData.userId = LocalPlayer.UserId
+            saveData.timestamp = os.time()
+            writefile("SW0RDS_key.txt", HttpService:JSONEncode(saveData))
+        end
+    end)
+end
+
+local function clearSavedKey()
+    pcall(function()
+        if writefile and isfile then
+            if isfile("SW0RDS_key.txt") then
+                writefile("SW0RDS_key.txt", "")
+            end
+        end
+    end)
+    saveData = {}
+end
+
+loadSavedData()
+
+-- ==================== KEY VALIDATION ====================
+local function validateKey(key)
+    if blacklistedKeys[key] then
+        return false, nil, "Key has been revoked"
+    end
+    
+    local keyData = VALID_KEYS[key]
+    if not keyData then
+        return false, nil, "Invalid key"
+    end
+    
+    if keyData.tier == "FREE" and keyData.expires then
+        if os.time() > keyData.expires then
+            return false, nil, "Free key expired (24 hour limit)"
+        end
+    end
+    
+    return true, keyData, "Valid"
+end
+
+-- ==================== VERSION SELECTOR GUI ====================
+local function showVersionSelector(key, keyData)
+    local selectorGui = Instance.new("ScreenGui")
+    selectorGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    selectorGui.ResetOnSpawn = false
+    selectorGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    
+    local selectorFrame = Instance.new("Frame", selectorGui)
+    selectorFrame.BorderSizePixel = 0
+    selectorFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    selectorFrame.Size = UDim2.new(0, 350, 0, 200)
+    selectorFrame.Position = UDim2.new(0.5, -175, 0.5, -100)
+    
+    local selectorCorner = Instance.new("UICorner", selectorFrame)
+    selectorCorner.CornerRadius = UDim.new(0, 0)
+    local selectorStroke = Instance.new("UIStroke", selectorFrame)
+    
+    -- Title Bar
+    local selectorTitleBar = Instance.new("Frame", selectorFrame)
+    selectorTitleBar.BorderSizePixel = 0
+    selectorTitleBar.BackgroundColor3 = Color3.fromRGB(217, 217, 217)
+    selectorTitleBar.Size = UDim2.new(1, 0, 0, 30)
+    selectorTitleBar.Position = UDim2.new(0, 0, 0, 0)
+    
+    local selectorLogo = Instance.new("ImageLabel", selectorTitleBar)
+    selectorLogo.BorderSizePixel = 0
+    selectorLogo.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    selectorLogo.Image = "rbxassetid://126876652299043"
+    selectorLogo.Size = UDim2.new(0, 24, 0, 24)
+    selectorLogo.Position = UDim2.new(0, 6, 0, 3)
+    selectorLogo.BackgroundTransparency = 1
+    
+    local selectorTitle = Instance.new("TextLabel", selectorTitleBar)
+    selectorTitle.BorderSizePixel = 0
+    selectorTitle.TextSize = 12
+    selectorTitle.BackgroundTransparency = 1
+    selectorTitle.Size = UDim2.new(0.6, 0, 1, 0)
+    selectorTitle.Position = UDim2.new(0, 35, 0, 0)
+    selectorTitle.Text = "SW0RDS - Select Version"
+    selectorTitle.TextXAlignment = Enum.TextXAlignment.Left
+    selectorTitle.TextColor3 = Color3.fromRGB(0, 0, 0)
+    selectorTitle.Font = Enum.Font.GothamBold
+    
+    local selectorClose = Instance.new("TextButton", selectorTitleBar)
+    selectorClose.BorderSizePixel = 0
+    selectorClose.TextSize = 16
+    selectorClose.BackgroundTransparency = 1
+    selectorClose.Size = UDim2.new(0, 30, 1, 0)
+    selectorClose.Position = UDim2.new(1, -30, 0, 0)
+    selectorClose.Text = "X"
+    selectorClose.TextColor3 = Color3.fromRGB(255, 0, 0)
+    selectorClose.MouseButton1Click:Connect(function()
+        selectorGui:Destroy()
+    end)
+    
+    -- Message
+    local msgLabel = Instance.new("TextLabel", selectorFrame)
+    msgLabel.BorderSizePixel = 0
+    msgLabel.TextSize = 11
+    msgLabel.BackgroundTransparency = 1
+    msgLabel.Size = UDim2.new(0.9, -20, 0, 35)
+    msgLabel.Position = UDim2.new(0, 15, 0, 50)
+    msgLabel.Text = "Key validated successfully.\nSelect executor version:"
+    msgLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
+    msgLabel.TextXAlignment = Enum.TextXAlignment.Center
+    msgLabel.TextWrapped = true
+    
+    -- LS Button
+    local lsBtn = Instance.new("TextButton", selectorFrame)
+    lsBtn.TextStrokeTransparency = 0.8
+    lsBtn.BorderSizePixel = 2
+    lsBtn.TextSize = 14
+    lsBtn.BackgroundColor3 = Color3.fromRGB(217, 217, 217)
+    lsBtn.Size = UDim2.new(0.8, -20, 0, 38)
+    lsBtn.Position = UDim2.new(0.1, 0, 0, 100)
+    lsBtn.BorderColor3 = Color3.fromRGB(100, 100, 100)
+    lsBtn.Text = "LOADSTRING VERSION"
+    lsBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+    lsBtn.Font = Enum.Font.GothamBold
+    
+    -- BD Button
+    local bdBtn = Instance.new("TextButton", selectorFrame)
+    bdBtn.TextStrokeTransparency = 0.8
+    bdBtn.BorderSizePixel = 2
+    bdBtn.TextSize = 14
+    bdBtn.BackgroundColor3 = Color3.fromRGB(217, 217, 217)
+    bdBtn.Size = UDim2.new(0.8, -20, 0, 38)
+    bdBtn.Position = UDim2.new(0.1, 0, 0, 150)
+    bdBtn.BorderColor3 = Color3.fromRGB(100, 100, 100)
+    bdBtn.Text = "BACKDOOR VERSION"
+    bdBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+    bdBtn.Font = Enum.Font.GothamBold
+    
+    local function loadSelectedExecutor(version)
+        selectorGui:Destroy()
+        local url = EXECUTOR_URLS[version]
+        if url then
+            loadstring(game:HttpGet(url))()
+        end
+    end
+    
+    lsBtn.MouseButton1Click:Connect(function()
+        if rememberEnabled then
+            saveKey(key, keyData.tier, "LS")
+        end
+        sendToDiscord(key, keyData.tier, "LS", "Valid", LocalPlayer.UserId, LocalPlayer.Name)
+        loadSelectedExecutor("LS")
+    end)
+    
+    bdBtn.MouseButton1Click:Connect(function()
+        if rememberEnabled then
+            saveKey(key, keyData.tier, "BD")
+        end
+        sendToDiscord(key, keyData.tier, "BD", "Valid", LocalPlayer.UserId, LocalPlayer.Name)
+        loadSelectedExecutor("BD")
+    end)
+    
+    -- Make draggable
+    local dragStart, startPos, dragging = false
+    selectorTitleBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPos = selectorFrame.Position
+        end
+    end)
+    
+    game:GetService("UserInputService").InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            selectorFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    
+    game:GetService("UserInputService").InputEnded:Connect(function()
+        dragging = false
+    end)
+end
+
+-- ==================== MAIN KEY GUI ====================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+-- Main Frame
+local mainFrame = Instance.new("Frame", screenGui)
+mainFrame.BorderSizePixel = 0
+mainFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+mainFrame.Size = UDim2.new(0, 400, 0, 400)
+mainFrame.Position = UDim2.new(0.5, -200, 0.5, -200)
+
+local corner = Instance.new("UICorner", mainFrame)
+corner.CornerRadius = UDim.new(0, 0)
+local stroke = Instance.new("UIStroke", mainFrame)
+
+-- Title Bar
+local titleBar = Instance.new("Frame", mainFrame)
+titleBar.BorderSizePixel = 0
+titleBar.BackgroundColor3 = Color3.fromRGB(217, 217, 217)
+titleBar.Size = UDim2.new(1, 0, 0, 35)
+titleBar.Position = UDim2.new(0, 0, 0, 0)
+
+local logo = Instance.new("ImageLabel", titleBar)
+logo.BorderSizePixel = 0
+logo.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+logo.Image = "rbxassetid://126876652299043"
+logo.Size = UDim2.new(0, 24, 0, 24)
+logo.Position = UDim2.new(0, 8, 0, 5)
+logo.BackgroundTransparency = 1
+
+local titleText = Instance.new("TextLabel", titleBar)
+titleText.BorderSizePixel = 0
+titleText.TextSize = 12
+titleText.BackgroundTransparency = 1
+titleText.Size = UDim2.new(0.6, 0, 1, 0)
+titleText.Position = UDim2.new(0, 40, 0, 0)
+titleText.Text = "SW0RDS - Key Activation"
+titleText.TextXAlignment = Enum.TextXAlignment.Left
+titleText.TextColor3 = Color3.fromRGB(0, 0, 0)
+titleText.Font = Enum.Font.GothamBold
+
+local closeBtn = Instance.new("TextButton", titleBar)
+closeBtn.BorderSizePixel = 0
+closeBtn.TextSize = 16
+closeBtn.BackgroundTransparency = 1
+closeBtn.Size = UDim2.new(0, 35, 1, 0)
+closeBtn.Position = UDim2.new(1, -35, 0, 0)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(255, 0, 0)
+closeBtn.MouseButton1Click:Connect(function()
+    screenGui:Destroy()
+end)
+
+-- Announcement Frame
+local announcementFrame = Instance.new("Frame", mainFrame)
+announcementFrame.BorderSizePixel = 2
+announcementFrame.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
+announcementFrame.Size = UDim2.new(0.9, -20, 0, 60)
+announcementFrame.Position = UDim2.new(0, 15, 0, 55)
+announcementFrame.BorderColor3 = Color3.fromRGB(100, 100, 100)
+
+local announcementTextLabel = Instance.new("TextLabel", announcementFrame)
+announcementTextLabel.BorderSizePixel = 0
+announcementTextLabel.TextSize = 10
+announcementTextLabel.BackgroundTransparency = 1
+announcementTextLabel.Size = UDim2.new(1, -10, 1, 0)
+announcementTextLabel.Position = UDim2.new(0, 5, 0, 0)
+announcementTextLabel.Text = announcementText
+announcementTextLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
+announcementTextLabel.TextXAlignment = Enum.TextXAlignment.Left
+announcementTextLabel.TextYAlignment = Enum.TextYAlignment.Top
+announcementTextLabel.TextWrapped = true
+
+-- Key Label
+local keyLabel = Instance.new("TextLabel", mainFrame)
+keyLabel.BorderSizePixel = 0
+keyLabel.TextSize = 12
+keyLabel.BackgroundTransparency = 1
+keyLabel.Size = UDim2.new(0.9, -20, 0, 20)
+keyLabel.Position = UDim2.new(0, 15, 0, 135)
+keyLabel.Text = "License Key:"
+keyLabel.TextXAlignment = Enum.TextXAlignment.Left
+keyLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
+
+-- Key Input Box
+local keyBox = Instance.new("TextBox", mainFrame)
+keyBox.BorderSizePixel = 2
+keyBox.TextSize = 13
+keyBox.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+keyBox.Size = UDim2.new(0.9, -20, 0, 35)
+keyBox.Position = UDim2.new(0, 15, 0, 158)
+keyBox.BorderColor3 = Color3.fromRGB(100, 100, 100)
+keyBox.Text = ""
+keyBox.PlaceholderText = "Enter your key here..."
+keyBox.ClearTextOnFocus = false
+keyBox.TextColor3 = Color3.fromRGB(0, 0, 0)
+keyBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
+
+-- Remember Me Toggle
+local rememberFrame = Instance.new("Frame", mainFrame)
+rememberFrame.Size = UDim2.new(0.9, -20, 0, 25)
+rememberFrame.Position = UDim2.new(0, 15, 0, 200)
+rememberFrame.BackgroundTransparency = 1
+
+local rememberBtn = Instance.new("TextButton", rememberFrame)
+rememberBtn.Size = UDim2.new(0, 16, 0, 16)
+rememberBtn.Position = UDim2.new(0, 0, 0, 4)
+rememberBtn.Text = ""
+rememberBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+rememberBtn.BorderSizePixel = 1
+rememberBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
+
+local rememberCheck = Instance.new("TextLabel", rememberBtn)
+rememberCheck.Size = UDim2.new(1, 0, 1, 0)
+rememberCheck.Text = "X"
+rememberCheck.TextColor3 = Color3.fromRGB(0, 0, 0)
+rememberCheck.TextSize = 12
+rememberCheck.BackgroundTransparency = 1
+rememberCheck.Visible = false
+
+local rememberLabel = Instance.new("TextLabel", rememberFrame)
+rememberLabel.Size = UDim2.new(0.8, 0, 1, 0)
+rememberLabel.Position = UDim2.new(0, 22, 0, 0)
+rememberLabel.Text = "Remember me (auto-login next time)"
+rememberLabel.TextXAlignment = Enum.TextXAlignment.Left
+rememberLabel.BackgroundTransparency = 1
+rememberLabel.TextSize = 11
+rememberLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
+
+local rememberEnabled = false
+rememberBtn.MouseButton1Click:Connect(function()
+    rememberEnabled = not rememberEnabled
+    rememberCheck.Visible = rememberEnabled
+end)
+
+-- Status Frame
+local statusFrame = Instance.new("Frame", mainFrame)
+statusFrame.BorderSizePixel = 2
+statusFrame.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
+statusFrame.Size = UDim2.new(0.9, -20, 0, 45)
+statusFrame.Position = UDim2.new(0, 15, 0, 240)
+statusFrame.BorderColor3 = Color3.fromRGB(100, 100, 100)
+
+local statusText = Instance.new("TextLabel", statusFrame)
+statusText.BorderSizePixel = 0
+statusText.TextSize = 11
+statusText.BackgroundTransparency = 1
+statusText.Size = UDim2.new(1, -10, 1, 0)
+statusText.Position = UDim2.new(0, 5, 0, 0)
+statusText.Text = "Ready"
+statusText.TextColor3 = Color3.fromRGB(0, 0, 0)
+statusText.TextXAlignment = Enum.TextXAlignment.Left
+statusText.TextYAlignment = Enum.TextYAlignment.Center
+statusText.TextWrapped = true
+
+-- Progress Bar Frame
+local progressFrame = Instance.new("Frame", mainFrame)
+progressFrame.Size = UDim2.new(0.9, -20, 0, 4)
+progressFrame.Position = UDim2.new(0, 15, 0, 300)
+progressFrame.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+progressFrame.BorderSizePixel = 0
+progressFrame.Visible = false
+
+local progressBar = Instance.new("Frame", progressFrame)
+progressBar.Size = UDim2.new(0, 0, 1, 0)
+progressBar.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+progressBar.BorderSizePixel = 0
+
+-- Tier indicator
+local tierFrame = Instance.new("Frame", mainFrame)
+tierFrame.BorderSizePixel = 1
+tierFrame.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+tierFrame.Size = UDim2.new(0.3, 0, 0, 20)
+tierFrame.Position = UDim2.new(0.6, 0, 0, 135)
+tierFrame.BorderColor3 = Color3.fromRGB(100, 100, 100)
+tierFrame.Visible = false
+
+local tierText = Instance.new("TextLabel", tierFrame)
+tierText.Size = UDim2.new(1, 0, 1, 0)
+tierText.Text = "TIER"
+tierText.TextSize = 10
+tierText.BackgroundTransparency = 1
+tierText.TextColor3 = Color3.fromRGB(0, 0, 0)
+
+-- Button Frame
+local buttonFrame = Instance.new("Frame", mainFrame)
+buttonFrame.Size = UDim2.new(0.9, -20, 0, 40)
+buttonFrame.Position = UDim2.new(0, 15, 1, -55)
+buttonFrame.BackgroundTransparency = 1
+
+local activateBtn = Instance.new("TextButton", buttonFrame)
+activateBtn.TextStrokeTransparency = 0.8
+activateBtn.BorderSizePixel = 2
+activateBtn.TextSize = 14
+activateBtn.BackgroundColor3 = Color3.fromRGB(217, 217, 217)
+activateBtn.Size = UDim2.new(0.6, -10, 1, 0)
+activateBtn.Position = UDim2.new(0, 0, 0, 0)
+activateBtn.BorderColor3 = Color3.fromRGB(100, 100, 100)
+activateBtn.Text = "ACTIVATE"
+activateBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+
+local cancelBtn = Instance.new("TextButton", buttonFrame)
+cancelBtn.TextStrokeTransparency = 0.8
+cancelBtn.BorderSizePixel = 2
+cancelBtn.TextSize = 12
+cancelBtn.BackgroundColor3 = Color3.fromRGB(217, 217, 217)
+cancelBtn.Size = UDim2.new(0.35, 0, 1, 0)
+cancelBtn.Position = UDim2.new(0.65, 5, 0, 0)
+cancelBtn.BorderColor3 = Color3.fromRGB(100, 100, 100)
+cancelBtn.Text = "CANCEL"
+cancelBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+cancelBtn.MouseButton1Click:Connect(function()
+    screenGui:Destroy()
+end)
+
+-- Make GUI draggable
+local dragStart, startPos, dragging = false
+titleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.Position
+    end
+end)
+
+game:GetService("UserInputService").InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+game:GetService("UserInputService").InputEnded:Connect(function()
+    dragging = false
+end)
+
+-- Progress bar animation
+local function animateProgressBar(duration, callback)
+    progressFrame.Visible = true
+    progressBar.Size = UDim2.new(0, 0, 1, 0)
+    
+    local startTime = tick()
+    local function updateProgress()
+        local elapsed = tick() - startTime
+        local percent = math.min(1, elapsed / duration)
+        progressBar.Size = UDim2.new(percent, 0, 1, 0)
+        
+        if percent < 1 then
+            task.wait(0.02)
+            updateProgress()
+        else
+            progressFrame.Visible = false
+            if callback then callback() end
+        end
+    end
+    updateProgress()
+end
+
+-- Update status function
+local function updateStatus(text, isError, showTier, tier)
+    statusText.Text = text
+    if isError then
+        statusText.TextColor3 = Color3.fromRGB(255, 0, 0)
+    else
+        statusText.TextColor3 = Color3.fromRGB(0, 0, 0)
+    end
+    
+    if showTier and tier then
+        tierFrame.Visible = true
+        tierFrame.BackgroundColor3 = Color3.fromRGB(150, 150, 150)
+        tierText.Text = tier
+        tierText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    else
+        tierFrame.Visible = false
+    end
+end
+
+-- Auto-execute if saved key exists
+if saveData.key and saveData.userId == LocalPlayer.UserId then
+    keyBox.Text = saveData.key
+    local valid, keyData, reason = validateKey(saveData.key)
+    if valid then
+        updateStatus("Saved key found. Loading in 3 seconds...", false, true, keyData.tier)
+        sendToDiscord(saveData.key, keyData.tier, saveData.version or "Unknown", "Auto-login", LocalPlayer.UserId, LocalPlayer.Name)
+        animateProgressBar(3, function()
+            local url = EXECUTOR_URLS[saveData.version]
+            if url then
+                loadstring(game:HttpGet(url))()
+                screenGui:Destroy()
+            else
+                showVersionSelector(saveData.key, keyData)
+                screenGui:Destroy()
+            end
+        end)
+    else
+        updateStatus("Saved key invalid: " .. reason, true)
+        clearSavedKey()
+    end
+end
+
+-- Activate button
+activateBtn.MouseButton1Click:Connect(function()
+    local key = keyBox.Text
+    if key == "" then
+        updateStatus("Please enter a license key!", true)
+        return
+    end
+    
+    updateStatus("Validating key...", false)
+    task.wait(0.3)
+    
+    local valid, keyData, reason = validateKey(key)
+    
+    if valid then
+        if rememberEnabled then
+            saveKey(key, keyData.tier, "LS")
+        end
+        updateStatus("Key valid!", false, true, keyData.tier)
+        sendToDiscord(key, keyData.tier, "LS", "Valid", LocalPlayer.UserId, LocalPlayer.Name)
+        showVersionSelector(key, keyData)
+        screenGui:Destroy()
+    else
+        updateStatus(reason, true)
+        sendToDiscord(key, "UNKNOWN", "Unknown", "Invalid - " .. reason, LocalPlayer.UserId, LocalPlayer.Name)
+    end
+end)
+
+keyBox.FocusLost:Connect(function(enterPressed)
+    if enterPressed then
+        activateBtn.MouseButton1Click:Fire()
+    end
+end), true)
+        sendToDiscord(key, "UNKNOWN", "Unknown", "Invalid - " .. reason, LocalPlayer.UserId, LocalPlayer.Name)
+    end
+end)
+
+keyBox.FocusLost:Connect(function(enterPressed)
+    if enterPressed then
+        activateBtn.MouseButton1Click:Fire()
+    end
+end)
